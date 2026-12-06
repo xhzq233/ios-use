@@ -9,6 +9,7 @@ enum DriverCommandPayload {
     case screenshotCapture(ScreenshotCapture)
     case element(ForyElementPayload)
     case swipe(ForySwipePayload)
+    case gesture(ForyGesturePayload)
     case alert(ForyAlertPayload)
     case rotate(ForyRotatePayload)
 }
@@ -172,6 +173,20 @@ enum DriverCommandExecutor {
             ok = true
             return result
 
+        case .gesture(let options):
+            let args = try resolveGestureArgs(options)
+            let payload = try requiredPayload(clientRunner {
+                .gesture(try $0.gesture(args: args))
+            }, as: ForyGesturePayload.self)
+            let result = try appendPostDomIfNeeded(
+                DriverCommandResult(stdout: DriverOutput.formatGesture(payload), payload: .gesture(payload)),
+                postDom: options.postDom,
+                observer: observer,
+                clientRunner: clientRunner
+            )
+            ok = true
+            return result
+
         case .activateApp(let bundleId):
             _ = try clientRunner {
                 try $0.activateApp(bundleId: bundleId)
@@ -248,6 +263,8 @@ enum DriverCommandExecutor {
             _ = try resolveInputTapTarget(tap, traits: traits, cindex: cindex)
         case .swipe(let to, let from, let find, _, _, let traits, let cindex, _):
             _ = try resolveSwipeParams(to: to, from: from, find: find, traits: traits, cindex: cindex)
+        case .gesture(let options):
+            _ = try resolveGestureArgs(options)
         default:
             break
         }
@@ -392,6 +409,153 @@ enum DriverCommandExecutor {
         return (toTarget, try resolveTarget(from), findTarget)
     }
 
+    static func resolveGestureArgs(_ options: GestureOptions) throws -> ForyGestureArgs {
+        if let duration = options.duration {
+            guard duration.isFinite, duration > 0 else {
+                throw CLIParseError.invalidValue("--duration must be greater than 0")
+            }
+            guard duration <= IOSUseProtocol.gestureMaximumDurationSeconds else {
+                throw CLIParseError.invalidValue(
+                    "--duration must be at most \(Int(IOSUseProtocol.gestureMaximumDurationSeconds))s"
+                )
+            }
+        }
+        if let hold = options.hold {
+            guard hold.isFinite, hold >= 0 else {
+                throw CLIParseError.invalidValue("--hold must be non-negative")
+            }
+            guard hold <= IOSUseProtocol.gestureMaximumDurationSeconds else {
+                throw CLIParseError.invalidValue(
+                    "--hold must be at most \(Int(IOSUseProtocol.gestureMaximumDurationSeconds))s"
+                )
+            }
+        }
+        if let startHold = options.startHold {
+            guard options.kind == .drag else {
+                throw CLIParseError.invalidValue("--start-hold is only supported for gesture drag")
+            }
+            guard startHold.isFinite, startHold >= 0 else {
+                throw CLIParseError.invalidValue("--start-hold must be non-negative")
+            }
+            guard startHold <= IOSUseProtocol.gestureMaximumDurationSeconds else {
+                throw CLIParseError.invalidValue(
+                    "--start-hold must be at most \(Int(IOSUseProtocol.gestureMaximumDurationSeconds))s"
+                )
+            }
+        }
+        if let steps = options.steps {
+            guard steps > 0, steps <= IOSUseProtocol.gestureMaximumSteps else {
+                throw CLIParseError.invalidValue(
+                    "--steps must be between 1 and \(IOSUseProtocol.gestureMaximumSteps)"
+                )
+            }
+        }
+
+        let minSep = IOSUseProtocol.gestureMinimumSeparationPoints
+        var centerTarget = ForyTarget()
+        var fromTarget = ForyTarget()
+        var toTarget = ForyTarget()
+
+        switch options.kind {
+        case .pinch:
+            guard let scale = options.scale else {
+                throw CLIParseError.missingRequiredOption("--scale")
+            }
+            guard scale.isFinite, scale > 0 else {
+                throw CLIParseError.invalidValue("--scale must be greater than 0")
+            }
+            guard abs(scale - 1.0) > 1e-9 else {
+                throw CLIParseError.invalidValue("--scale must not be 1")
+            }
+            if let spread = options.spread {
+                guard spread.isFinite, spread >= minSep else {
+                    throw CLIParseError.invalidValue(
+                        "--spread must be at least \(Int(minSep))pt"
+                    )
+                }
+                guard spread * scale >= minSep else {
+                    throw CLIParseError.invalidValue(
+                        "end finger spacing (spread * scale) must be at least \(Int(minSep))pt"
+                    )
+                }
+            }
+            if let angle = options.angle, !angle.isFinite {
+                throw CLIParseError.invalidValue("--angle must be a finite number")
+            }
+            centerTarget = try resolveTarget(options.center, traits: options.traits, cindex: options.cindex)
+
+        case .pan:
+            guard let from = options.from, !from.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw CLIParseError.missingRequiredOption("--from")
+            }
+            guard let to = options.to, !to.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw CLIParseError.missingRequiredOption("--to")
+            }
+            if let spread = options.spread {
+                guard spread.isFinite, spread >= minSep else {
+                    throw CLIParseError.invalidValue(
+                        "--spread must be at least \(Int(minSep))pt"
+                    )
+                }
+            }
+            fromTarget = try resolveTarget(from)
+            toTarget = try resolveTarget(to)
+            if let p0 = fromTarget.point, let p1 = toTarget.point {
+                guard hypot(p1.x - p0.x, p1.y - p0.y) > 0.5 else {
+                    throw CLIParseError.invalidValue("--from and --to must be distinct points")
+                }
+            }
+
+        case .rotate:
+            guard let angle = options.angle else {
+                throw CLIParseError.missingRequiredOption("--angle")
+            }
+            guard angle.isFinite, abs(angle) > 1e-9 else {
+                throw CLIParseError.invalidValue("--angle must be finite and non-zero")
+            }
+            if let radius = options.radius {
+                let minRadius = minSep / 2.0
+                guard radius.isFinite, radius >= minRadius else {
+                    throw CLIParseError.invalidValue(
+                        "--radius must be at least \(Int(minRadius))pt"
+                    )
+                }
+            }
+            centerTarget = try resolveTarget(options.center, traits: options.traits, cindex: options.cindex)
+
+        case .drag:
+            guard let from = options.from, !from.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw CLIParseError.missingRequiredOption("--from")
+            }
+            guard let to = options.to, !to.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw CLIParseError.missingRequiredOption("--to")
+            }
+            fromTarget = try resolveTarget(from)
+            toTarget = try resolveTarget(to)
+            if let p0 = fromTarget.point, let p1 = toTarget.point {
+                guard hypot(p1.x - p0.x, p1.y - p0.y) > 0.5 else {
+                    throw CLIParseError.invalidValue("--from and --to must be distinct points")
+                }
+            }
+        }
+
+        return ForyGestureArgs(
+            kind: options.kind.rawValue,
+            center: centerTarget,
+            fromTarget: fromTarget,
+            toTarget: toTarget,
+            scale: options.scale ?? 0,
+            spread: options.spread ?? 0,
+            angle: options.angle ?? 0,
+            hasAngle: options.angle != nil,
+            radius: options.radius ?? 0,
+            duration: options.duration ?? 0,
+            startHold: options.startHold ?? 0,
+            hold: options.hold ?? -1,
+            steps: options.steps ?? 0
+        )
+    }
+
     static func resolveInputTapTarget(_ tap: String?, traits: String?, cindex: Int32?) throws -> ForyTarget? {
         guard let tap, !tap.isEmpty else {
             if traits != nil || cindex != nil {
@@ -442,6 +606,7 @@ enum DriverCommandExecutor {
         case .screenshotCapture(let payload): value = payload
         case .element(let payload): value = payload
         case .swipe(let payload): value = payload
+        case .gesture(let payload): value = payload
         case .alert(let payload): value = payload
         case .rotate(let payload): value = payload
         case nil: value = nil

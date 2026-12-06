@@ -1099,4 +1099,142 @@ final class CLIParserTests: XCTestCase {
             )
         )
     }
+
+    func testParsesGestureSubcommandsAndGlobalFlags() throws {
+        XCTAssertEqual(
+            try CLIParser.parseInvocation([
+                "gesture", "pinch",
+                "--center", "200,400",
+                "--scale", "2.0",
+                "--spread", "140",
+                "--angle", "30",
+                "--duration", "400ms",
+                "--hold", "70ms",
+                "--steps", "20",
+                "-d", "dora",
+                "-D",
+                "--nodiff",
+                "--json",
+            ]),
+            ParsedInvocation(
+                command: .driver(.gesture(GestureOptions(
+                    kind: .pinch,
+                    center: "200,400",
+                    scale: 2.0,
+                    spread: 140,
+                    angle: 30,
+                    duration: 0.4,
+                    hold: 0.07,
+                    steps: 20,
+                    postDom: .afterQuiescence
+                ))),
+                json: true,
+                deviceID: "dora"
+            )
+        )
+
+        XCTAssertEqual(
+            try CLIParser.parseInvocation([
+                "gesture", "pan",
+                "--from", "180,420",
+                "--to", "270,330",
+                "--spread", "100",
+                "--duration", "350ms",
+                "--hold", "0ms",
+                "--json",
+            ]),
+            ParsedInvocation(
+                command: .driver(.gesture(GestureOptions(
+                    kind: .pan,
+                    from: "180,420",
+                    to: "270,330",
+                    spread: 100,
+                    duration: 0.35,
+                    hold: 0.0
+                ))),
+                json: true
+            )
+        )
+
+        // Negative rotation angles both as separate token and inline --angle=-45
+        for angleArgs in [["--angle", "-45"], ["--angle=-45"]] {
+            let invocation = try CLIParser.parseInvocation(
+                ["gesture", "rotate"] + angleArgs + ["--radius", "110", "-d", "phone", "--json"]
+            )
+            XCTAssertEqual(
+                invocation,
+                ParsedInvocation(
+                    command: .driver(.gesture(GestureOptions(
+                        kind: .rotate,
+                        angle: -45,
+                        radius: 110
+                    ))),
+                    json: true,
+                    deviceID: "phone"
+                )
+            )
+        }
+
+        XCTAssertEqual(
+            try CLIParser.parseInvocation([
+                "gesture", "drag",
+                "--from", "100,200",
+                "--to", "260,360",
+                "--start-hold", "500ms",
+                "--duration", "0.4s",
+                "--hold", "100ms",
+                "--steps", "24",
+            ]),
+            ParsedInvocation(
+                command: .driver(.gesture(GestureOptions(
+                    kind: .drag,
+                    from: "100,200",
+                    to: "260,360",
+                    duration: 0.4,
+                    startHold: 0.5,
+                    hold: 0.1,
+                    steps: 24
+                ))),
+                json: false
+            )
+        )
+
+        // Device orientation `rotate` remains untouched
+        XCTAssertEqual(
+            try CLIParser.parse(["rotate", "--to", "landscape-right"]),
+            .driver(.rotate(orientation: .landscapeRight, postDom: nil))
+        )
+    }
+
+    func testRejectsInvalidGestureArguments() {
+        let invalidInputs: [[String]] = [
+            ["gesture"],
+            ["gesture", "twist"],
+            ["gesture", "pinch"],
+            ["gesture", "pinch", "--scale", "1"],
+            ["gesture", "pinch", "--scale", "0"],
+            ["gesture", "pinch", "--scale", "-2"],
+            ["gesture", "pinch", "--scale", "2", "--spread", "10"],
+            ["gesture", "pinch", "--scale", "0.1", "--spread", "100"],
+            ["gesture", "pinch", "--scale", "2", "--duration", "400"],
+            ["gesture", "pinch", "--scale", "2", "--hold", "-10ms"],
+            ["gesture", "pinch", "--scale", "2", "--traits", "Image"],
+            ["gesture", "pinch", "--scale", "2", "--center", "100,200", "--traits", "Image"],
+            ["gesture", "pinch", "--scale", "2", "--start-hold", "100ms"],
+            ["gesture", "pan", "--from", "100,200"],
+            ["gesture", "pan", "--from", "100,200", "--to", "100,200"],
+            ["gesture", "pan", "--from", "100,200", "--to", "200,200", "--spread", "15"],
+            ["gesture", "rotate"],
+            ["gesture", "rotate", "--angle", "0"],
+            ["gesture", "rotate", "--angle", "45", "--radius", "5"],
+            ["gesture", "rotate", "--angle", "45", "--scale", "2"],
+            ["gesture", "drag", "--from", "100,200", "--to", "100,200"],
+            ["gesture", "drag", "--from", "100,200", "--to", "200,300", "--start-hold", "-5ms"],
+            ["gesture", "drag", "--from", "100,200", "--to", "200,300", "--steps", "0"],
+            ["gesture", "drag", "--from", "100,200", "--to", "200,300", "--steps", "601"],
+        ]
+        for args in invalidInputs {
+            XCTAssertThrowsError(try CLIParser.parseInvocation(args), "Expected failure for: \(args)")
+        }
+    }
 }

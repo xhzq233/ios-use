@@ -1848,4 +1848,14 @@ final class PlayCoverDriverClientTests: XCTestCase {
         XCTAssertTrue(CGImageDestinationFinalize(destination))
         return output as Data
     }
+
+    func testGestureReportsCapabilityUnavailableOnMacBackend() {
+        let client = PlayCoverDriverClient(session: makeSession()) { _, _, _ in
+            XCTFail("gesture should not send a PlayCover runtime request in Phase 1")
+            throw PlayCoverDriverClientError.capabilityUnavailable("gesture")
+        }
+        XCTAssertThrowsError(try client.gesture(args: ForyGestureArgs(kind: "pinch", scale: 2.0))) { error in
+            XCTAssertEqual(error as? PlayCoverDriverClientError, .capabilityUnavailable("gesture"))
+        }
+    }
 }

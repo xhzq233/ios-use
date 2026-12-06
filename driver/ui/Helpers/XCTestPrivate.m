@@ -645,14 +645,26 @@ static BOOL XCSynthesizeEventRecord(id record, NSError **error) {
         return NO;
     }
 
+    __block BOOL synthSuccess = YES;
     __block NSError *innerError = nil;
     dispatch_semaphore_t sem = dispatch_semaphore_create(0);
     id completion = ^(BOOL result, NSError *invokeError) {
+        synthSuccess = result;
         if (invokeError) {
             innerError = invokeError;
         }
         dispatch_semaphore_signal(sem);
     };
+
+    double maxOffset = 0.0;
+    SEL maxOffsetSel = NSSelectorFromString(@"maximumOffset");
+    if ([record respondsToSelector:maxOffsetSel]) {
+        maxOffset = ((double (*)(id, SEL))objc_msgSend)(record, maxOffsetSel);
+        if (!isfinite(maxOffset) || maxOffset < 0.0) {
+            maxOffset = 0.0;
+        }
+    }
+    double timeoutSeconds = MAX((double)XCSynthesizeEventTimeoutSeconds, maxOffset + 5.0);
 
     NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
     [inv setTarget:synthesizer];
@@ -662,9 +674,28 @@ static BOOL XCSynthesizeEventRecord(id record, NSError **error) {
     [inv retainArguments];
     [inv invoke];
 
-    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, XCSynthesizeEventTimeoutSeconds * NSEC_PER_SEC));
+    int64_t timeoutNsec = (int64_t)llround(timeoutSeconds * (double)NSEC_PER_SEC);
+    long waitResult = dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, timeoutNsec));
+    if (waitResult != 0) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"ios-use"
+                                         code:10
+                                     userInfo:@{
+                NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Event synthesis timed out after %.1fs", timeoutSeconds]
+            }];
+        }
+        return NO;
+    }
     if (innerError) {
         if (error) *error = innerError;
+        return NO;
+    }
+    if (!synthSuccess) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"ios-use"
+                                         code:11
+                                     userInfo:@{NSLocalizedDescriptionKey: @"Event synthesis failed without an error"}];
+        }
         return NO;
     }
     return YES;
@@ -760,6 +791,172 @@ BOOL XCSynthesizeTapAtPoint(CGPoint point, XCUIApplication *app, NSNumber *displ
 BOOL XCSynthesizeLongPressAtPoint(CGPoint point, double duration, XCUIApplication *app, NSNumber *displayID, NSError **error) {
     double effectiveDuration = duration > 0 ? duration : XCDefaultLongPressDuration;
     return XCSynthesizeTouchPath(point, effectiveDuration, @"Long Press", app, displayID, error);
+}
+
+id XCMakeMultiTouchEventRecord(const XCTouchWaypoint *waypoints,
+                               const NSUInteger *pathLengths,
+                               const double *liftOffsets,
+                               NSUInteger pathCount,
+                               NSString *name,
+                               NSInteger interfaceOrientation,
+                               NSNumber *displayID,
+                               NSError **error) {
+    if (!waypoints || !pathLengths || !liftOffsets || pathCount == 0) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"ios-use"
+                                         code:12
+                                     userInfo:@{NSLocalizedDescriptionKey: @"Multi-touch requires at least one touch path"}];
+        }
+        return nil;
+    }
+
+    Class recordClass = NSClassFromString(@"XCSynthesizedEventRecord");
+    Class pathClass = NSClassFromString(@"XCPointerEventPath");
+    if (!recordClass || !pathClass) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"ios-use"
+                                         code:6
+                                     userInfo:@{NSLocalizedDescriptionKey: @"Touch input private classes are unavailable"}];
+        }
+        return nil;
+    }
+
+    SEL initSel = NSSelectorFromString(displayID
+        ? @"initWithName:displayID:interfaceOrientation:"
+        : @"initWithName:interfaceOrientation:");
+    SEL addPathSel = NSSelectorFromString(@"addPointerEventPath:");
+    SEL pathInitSel = NSSelectorFromString(@"initForTouchAtPoint:offset:");
+    SEL moveSel = NSSelectorFromString(@"moveToPoint:atOffset:");
+    SEL liftSel = NSSelectorFromString(@"liftUpAtOffset:");
+
+    if (![recordClass instancesRespondToSelector:initSel] || ![recordClass instancesRespondToSelector:addPathSel]) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"ios-use"
+                                         code:6
+                                     userInfo:@{NSLocalizedDescriptionKey: @"Oriented touch event initialization is unavailable"}];
+        }
+        return nil;
+    }
+    if (![pathClass instancesRespondToSelector:pathInitSel] ||
+        ![pathClass instancesRespondToSelector:moveSel] ||
+        ![pathClass instancesRespondToSelector:liftSel]) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"ios-use"
+                                         code:7
+                                     userInfo:@{NSLocalizedDescriptionKey: @"XCPointerEventPath multi-touch selectors are unavailable"}];
+        }
+        return nil;
+    }
+
+    @try {
+        id allocatedRecord = [recordClass alloc];
+        id record = displayID
+            ? ((id (*)(id, SEL, id, unsigned long long, NSInteger))objc_msgSend)(
+                  allocatedRecord, initSel, name, displayID.unsignedLongLongValue, interfaceOrientation)
+            : ((id (*)(id, SEL, id, NSInteger))objc_msgSend)(
+                  allocatedRecord, initSel, name, interfaceOrientation);
+        if (!record) {
+            if (error) {
+                *error = [NSError errorWithDomain:@"ios-use"
+                                             code:6
+                                         userInfo:@{NSLocalizedDescriptionKey: @"Failed to allocate XCSynthesizedEventRecord"}];
+            }
+            return nil;
+        }
+
+        NSUInteger cursor = 0;
+        for (NSUInteger i = 0; i < pathCount; i++) {
+            NSUInteger len = pathLengths[i];
+            if (len == 0) {
+                if (error) {
+                    *error = [NSError errorWithDomain:@"ios-use"
+                                                 code:12
+                                             userInfo:@{NSLocalizedDescriptionKey: @"Multi-touch path must contain at least one waypoint"}];
+                }
+                return nil;
+            }
+            XCTouchWaypoint first = waypoints[cursor];
+            if (!isfinite(first.point.x) || !isfinite(first.point.y) || !isfinite(first.offset) || first.offset < 0.0) {
+                if (error) {
+                    *error = [NSError errorWithDomain:@"ios-use"
+                                                 code:12
+                                             userInfo:@{NSLocalizedDescriptionKey: @"Invalid initial touch waypoint"}];
+                }
+                return nil;
+            }
+
+            id path = ((id (*)(id, SEL, CGPoint, double))objc_msgSend)(
+                [pathClass alloc], pathInitSel, first.point, first.offset);
+            if (!path) {
+                if (error) {
+                    *error = [NSError errorWithDomain:@"ios-use"
+                                                 code:7
+                                             userInfo:@{NSLocalizedDescriptionKey: @"Failed to initialize XCPointerEventPath"}];
+                }
+                return nil;
+            }
+
+            double prevOffset = first.offset;
+            for (NSUInteger j = 1; j < len; j++) {
+                XCTouchWaypoint wp = waypoints[cursor + j];
+                if (!isfinite(wp.point.x) || !isfinite(wp.point.y) || !isfinite(wp.offset) || wp.offset <= prevOffset) {
+                    if (error) {
+                        *error = [NSError errorWithDomain:@"ios-use"
+                                                     code:12
+                                                 userInfo:@{NSLocalizedDescriptionKey: @"Touch waypoint offsets must be finite and strictly increasing"}];
+                    }
+                    return nil;
+                }
+                ((void (*)(id, SEL, CGPoint, double))objc_msgSend)(path, moveSel, wp.point, wp.offset);
+                prevOffset = wp.offset;
+            }
+
+            double liftOffset = liftOffsets[i];
+            if (!isfinite(liftOffset) || liftOffset < prevOffset) {
+                if (error) {
+                    *error = [NSError errorWithDomain:@"ios-use"
+                                                 code:12
+                                             userInfo:@{NSLocalizedDescriptionKey: @"Touch lift offset must be finite and >= last waypoint offset"}];
+                }
+                return nil;
+            }
+            ((void (*)(id, SEL, double))objc_msgSend)(path, liftSel, liftOffset);
+            ((void (*)(id, SEL, id))objc_msgSend)(record, addPathSel, path);
+            cursor += len;
+        }
+        return record;
+    } @catch (NSException *exception) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"ios-use"
+                                         code:13
+                                     userInfo:@{
+                NSLocalizedDescriptionKey: exception.reason ?: exception.name ?: @"Multi-touch record construction threw an exception"
+            }];
+        }
+        return nil;
+    }
+}
+
+BOOL XCSynthesizeMultiTouchPaths(const XCTouchWaypoint *waypoints,
+                                 const NSUInteger *pathLengths,
+                                 const double *liftOffsets,
+                                 NSUInteger pathCount,
+                                 NSString *name,
+                                 XCUIApplication *app,
+                                 NSNumber *displayID,
+                                 NSError **error) {
+    NSNumber *orientation = XCValueForKeySafely(app, @"interfaceOrientation");
+    if (![orientation isKindOfClass:[NSNumber class]]) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"ios-use"
+                                         code:6
+                                     userInfo:@{NSLocalizedDescriptionKey: @"App interface orientation is unavailable"}];
+        }
+        return NO;
+    }
+    id record = XCMakeMultiTouchEventRecord(
+        waypoints, pathLengths, liftOffsets, pathCount, name, orientation.integerValue, displayID, error);
+    return record != nil && XCSynthesizeEventRecord(record, error);
 }
 
 NSData *XCRequestScreenshotJPEG(double compressionQuality, XCUIScreen *screen, NSError **error) {

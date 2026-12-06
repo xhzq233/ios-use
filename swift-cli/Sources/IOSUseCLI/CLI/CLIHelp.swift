@@ -16,7 +16,7 @@ enum CLIHelp {
           ios-use stop -d phone
 
         Commands: start, stop, status, dom, waitFor, screenshot, tap,
-          longpress, input, swipe, apps, install, uninstall, file, open,
+          longpress, input, swipe, gesture, apps, install, uninstall, file, open,
           activateApp, terminateApp, home, rotate, dismissAlert,
           media, oslog
         With multiple Devices, select one using -d <id>.
@@ -36,7 +36,7 @@ enum CLIHelp {
         Commands:
           Devices    status, config, start, stop
           Inspect    dom, screenshot, capture, ui-tree
-          Interact   tap, longpress, input, swipe, waitFor, dismissAlert
+          Interact   tap, longpress, input, swipe, gesture, waitFor, dismissAlert
           Apps       apps, activateApp, terminateApp, home, rotate, open
           Manage     install, uninstall, file, media, ddi-mount, du
           Diagnose   proxy, oslog, debug
@@ -460,6 +460,8 @@ enum CLIHelp {
                 ],
                 footer: "--tap coordinates use the foreground App's interface coordinate space.\nOn XCTest targets, moving --tap label targets return a retryable error before touch delivery.\nOn Mac, input uses one native text insertion; omit --tap when the intended field is already focused.\n--replace supports native Mac text fields and text views, excluding secure/custom inputs and Web inputs.\nExample: ios-use input --tap \"搜索\" --replace --content \"蓝牙\""
             )
+        case "gesture":
+            return gestureHelp(arguments: rest)
         case "swipe":
             return driverHelp(
                 usage: "ios-use swipe [--from <label|x,y>] [--to <label|x,y> | --find <label>] [--dir forth|back|up|down|left|right] [--distance <px>] [--traits <traits>] [--cindex <index>] [--dom [duration] | -D [duration]] [--nodiff]",
@@ -747,6 +749,121 @@ enum CLIHelp {
             Usage: ios-use proxy doctor
 
             Check local proxy prerequisites and current proxy state.
+
+            """
+        default:
+            return nil
+        }
+    }
+
+    private static func gestureHelp(arguments: [String]) -> String? {
+        let subcommand = arguments.first { $0 != "--help" && $0 != "-h" }
+        switch subcommand {
+        case nil:
+            return """
+            Usage: ios-use gesture <pinch|pan|rotate|drag> [options]
+
+            Perform precise multi-touch or single-finger canvas gestures through the XCTest Driver.
+            Use `ios-use rotate` for device orientation; use `ios-use gesture rotate` for two-finger
+            on-screen rotation.
+
+            Commands:
+              pinch     Two-finger pinch zoom around a center point or label
+              pan       Two-finger parallel pan between two points or labels
+              rotate    Two-finger circular rotation around a center point or label
+              drag      Single-finger precise drag with optional start-hold and end-hold
+
+            Details: ios-use help gesture <subcommand>
+
+            """
+        case "pinch":
+            return """
+            Usage: ios-use gesture pinch --scale <factor> [--center <x,y|label>] [--spread <pt>]
+                                         [--angle <deg>] [--duration <dur>] [--hold <dur>] [--steps <n>]
+                                         [--traits <traits>] [--cindex <n>] [--dom [dur] | -D [dur]]
+                                         [--nodiff] [--json]
+
+            Perform a symmetric two-finger pinch zoom. Both fingers touch down and lift up
+            simultaneously. Omit --center to use the current app frame center.
+
+            Options:
+              --scale <factor>    Zoom factor (> 0, != 1; e.g. 2.0 to zoom in, 0.5 to zoom out)
+              --center <target>   Center point `x,y` or DOM label (default: app frame center)
+              --spread <pt>       Starting finger spacing in points (>= 20; default: 140 zoom-in, 280 zoom-out)
+              --angle <deg>       Pinch axis angle in degrees (default: 45)
+              --duration <dur>    Movement duration, e.g. 400ms or 0.4s (default: 400ms)
+              --hold <dur>        Pre-lift hold to damp inertia, e.g. 70ms or 0ms (default: 70ms)
+              --steps <n>         Interpolated move steps (default: max(12, round(duration/16ms)))
+              --traits <traits>   Filter center label match by traits
+              --cindex <n>        Select nth child when --center is a label
+              -D, --dom [dur]     Observe DOM after gesture (optional delay >= 100ms)
+              --nodiff            Output full post-DOM instead of diff (requires -D/--dom)
+              --json              Print the common machine-readable envelope
+
+            """
+        case "pan":
+            return """
+            Usage: ios-use gesture pan --from <x1,y1|label> --to <x2,y2|label> [--spread <pt>]
+                                       [--duration <dur>] [--hold <dur>] [--steps <n>]
+                                       [--dom [dur] | -D [dur]] [--nodiff] [--json]
+
+            Perform a two-finger parallel pan with fingers spaced orthogonally to the motion vector.
+
+            Options:
+              --from <target>     Start point `x,y` or DOM label
+              --to <target>       End point `x,y` or DOM label
+              --spread <pt>       Finger spacing orthogonal to motion in points (>= 20; default: 100)
+              --duration <dur>    Movement duration, e.g. 350ms or 0.35s (default: 350ms)
+              --hold <dur>        Pre-lift hold to damp inertia, e.g. 70ms or 0ms (default: 70ms)
+              --steps <n>         Interpolated move steps (default: max(12, round(duration/16ms)))
+              -D, --dom [dur]     Observe DOM after gesture (optional delay >= 100ms)
+              --nodiff            Output full post-DOM instead of diff (requires -D/--dom)
+              --json              Print the common machine-readable envelope
+
+            """
+        case "rotate":
+            return """
+            Usage: ios-use gesture rotate --angle <deg> [--center <x,y|label>] [--radius <pt>]
+                                          [--duration <dur>] [--hold <dur>] [--steps <n>]
+                                          [--traits <traits>] [--cindex <n>] [--dom [dur] | -D [dur]]
+                                          [--nodiff] [--json]
+
+            Perform a two-finger circular-arc rotation around a center point or label.
+            Positive angles rotate clockwise; negative angles rotate counterclockwise.
+
+            Options:
+              --angle <deg>       Signed rotation angle in degrees (!= 0; e.g. 45 or -45)
+              --center <target>   Center point `x,y` or DOM label (default: app frame center)
+              --radius <pt>       Distance of each finger from center in points (>= 10; default: 100)
+              --duration <dur>    Movement duration, e.g. 400ms or 0.4s (default: 400ms)
+              --hold <dur>        Pre-lift hold to damp inertia, e.g. 70ms or 0ms (default: 70ms)
+              --steps <n>         Circular arc steps (default: max(12, ceil(|angle|/6), round(duration/16ms)))
+              --traits <traits>   Filter center label match by traits
+              --cindex <n>        Select nth child when --center is a label
+              -D, --dom [dur]     Observe DOM after gesture (optional delay >= 100ms)
+              --nodiff            Output full post-DOM instead of diff (requires -D/--dom)
+              --json              Print the common machine-readable envelope
+
+            """
+        case "drag":
+            return """
+            Usage: ios-use gesture drag --from <x1,y1|label> --to <x2,y2|label> [--start-hold <dur>]
+                                        [--duration <dur>] [--hold <dur>] [--steps <n>]
+                                        [--dom [dur] | -D [dur]] [--nodiff] [--json]
+
+            Perform a single-finger precise drag with configurable start-hold, movement duration,
+            and pre-lift hold.
+
+            Options:
+              --from <target>     Start point `x,y` or DOM label
+              --to <target>       End point `x,y` or DOM label
+              --start-hold <dur>  Press-and-hold duration before moving, e.g. 500ms (default: 0ms)
+              --duration <dur>    Movement duration, e.g. 350ms or 0.35s (default: 350ms)
+              --hold <dur>        Pre-lift hold to damp inertia, e.g. 70ms or 0ms (default: 70ms)
+              --steps <n>         Interpolated move steps (default: max(12, round(duration/16ms)))
+              -D, --dom [dur]     Observe DOM after gesture (optional delay >= 100ms)
+              --nodiff            Output full post-DOM instead of diff (requires -D/--dom)
+              --json              Print the common machine-readable envelope
 
             """
         default:

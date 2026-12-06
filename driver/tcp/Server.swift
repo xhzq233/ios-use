@@ -406,6 +406,9 @@ import Foundation
         case .swipe(let args):
             return try SwipeCommands.swipe(args)
 
+        case .gesture(let args):
+            return try MultiTouchCommands.gesture(args)
+
         case .waitFor(let args):
             return try WaitForCommands.waitFor(args)
 
@@ -464,6 +467,9 @@ struct CommandInvocation {
         case .swipe:
             self.arguments = .swipe(payload.count > 0 ? try codec.deserialize(payload, as: ForySwipeArgs.self) : ForySwipeArgs())
 
+        case .gesture:
+            self.arguments = .gesture(try codec.deserialize(payload, as: ForyGestureArgs.self))
+
         case .waitFor:
             self.arguments = .waitFor(try codec.deserialize(payload, as: ForyWaitForArgs.self))
 
@@ -500,6 +506,8 @@ struct CommandInvocation {
             return IOSUseProtocol.appForegroundWatchdogTimeoutSeconds(0)
         case .swipe(let args):
             return IOSUseProtocol.swipeWatchdogTimeoutSeconds(args)
+        case .gesture(let args):
+            return IOSUseProtocol.gestureWatchdogTimeoutSeconds(args)
         case .dismissAlert(let args):
             return IOSUseProtocol.dismissAlertWatchdogTimeoutSeconds(args.wait)
         case .mediaImport:
@@ -521,6 +529,7 @@ struct CommandInvocation {
         case longPress(ForyLongPressArgs)
         case input(ForyInputArgs)
         case swipe(ForySwipeArgs)
+        case gesture(ForyGestureArgs)
         case waitFor(ForyWaitForArgs)
         case dismissAlert(ForyDismissAlertArgs)
         case dismissAlertByLabel(ForyDismissAlertByLabelArgs)

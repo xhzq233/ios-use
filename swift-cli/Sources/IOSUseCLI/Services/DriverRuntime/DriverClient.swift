@@ -68,6 +68,7 @@ protocol DriverCommandClient: AnyObject {
         cindex: Int32?
     ) throws -> ForyElementPayload
     func swipe(to: ForyTarget, from: ForyTarget, find: ForyTarget, distance: Double?, dir: String?, traits: String?, cindex: Int32?) throws -> ForySwipePayload
+    func gesture(args: ForyGestureArgs) throws -> ForyGesturePayload
     func activateApp(bundleId: String) throws
     func terminateApp(bundleId: String) throws
     func home() throws
@@ -169,6 +170,10 @@ extension DriverCommandClient {
             tap: tap,
             content: deletePrefix + content + (enter ? "\n" : "")
         )
+    }
+
+    func gesture(args: ForyGestureArgs) throws -> ForyGesturePayload {
+        throw CLIParseError.invalidValue("gesture is not supported by this driver client")
     }
 
     func mediaImport(args: ForyMediaImportArgs) throws -> ForyMediaImportPayload {
@@ -647,6 +652,25 @@ final class DriverClient: DriverCommandClient {
             responseTimeoutSeconds: IOSUseProtocol.swipeSocketReadTimeoutSeconds(args)
         )
         return try fory.deserialize(response, as: ForySwipePayload.self)
+    }
+
+    func gesture(args: ForyGestureArgs) throws -> ForyGesturePayload {
+        let payload = try fory.serialize(args)
+        do {
+            let response = try sendRawPayload(
+                command: GestureCommand.command.rawValue,
+                payload: payload,
+                responseTimeoutSeconds: IOSUseProtocol.gestureSocketReadTimeoutSeconds(args)
+            )
+            return try fory.deserialize(response, as: ForyGesturePayload.self)
+        } catch let DriverClientError.driverError(message, errorPayload)
+            where errorPayload.code == IOSUseErrorCode.unknownCommand {
+            let hint = "The active Driver IPA does not support `gesture`. Update driver.ipa/driver-sim.ipa to match the CLI version and restart the session."
+            throw DriverClientError.driverError(
+                message: "\(message). \(hint)",
+                payload: errorPayload
+            )
+        }
     }
 
     func activateApp(bundleId: String) throws {

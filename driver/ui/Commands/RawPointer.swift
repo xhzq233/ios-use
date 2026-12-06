@@ -1,9 +1,20 @@
 import XCTest
 
+struct RawPointerWaypoint: Equatable {
+    let point: CGPoint
+    let offset: Double
+}
+
+struct RawPointerTouchPath: Equatable {
+    let waypoints: [RawPointerWaypoint]
+    let liftOffset: Double
+}
+
 enum RawPointerEvent {
     case tap(CGPoint)
     case longPress(CGPoint, duration: Double)
     case drag(start: XCUICoordinate, end: XCUICoordinate, pressDuration: Double, velocity: Double, holdDuration: Double)
+    case multiTouch(paths: [RawPointerTouchPath], name: String)
 }
 
 enum RawPointer {
@@ -71,6 +82,82 @@ enum RawPointer {
                     withVelocity: XCUIGestureVelocity(rawValue: CGFloat(velocity)),
                     thenHoldForDuration: holdDuration
                 )
+            }
+
+        case .multiTouch(let paths, let name):
+            guard !paths.isEmpty else {
+                throw DriverError.invalidArgs("multiTouch requires at least one path")
+            }
+            let resolvedContext = try resolveDisplay(app: app, existing: displayContext)
+            let convertPoint: (CGPoint) throws -> CGPoint
+            let displayID: NSNumber?
+            if let resolvedContext {
+                displayID = resolvedContext.displayID
+                convertPoint = { point in
+                    let (screenPoint, _) = try touchPoint(point, app: app, displayContext: resolvedContext)
+                    return screenPoint
+                }
+            } else {
+                displayID = nil
+                // On single-display devices, XCUICoordinate.screenPoint queries app.frame each call.
+                // Calibrate the affine logical->screen basis once using 3 interior probe points.
+                let origin = CGPoint(x: 100, y: 100)
+                let delta: CGFloat = 100
+                let (p0, _) = try touchPoint(origin, app: app, displayContext: nil)
+                let (px, _) = try touchPoint(CGPoint(x: origin.x + delta, y: origin.y), app: app, displayContext: nil)
+                let (py, _) = try touchPoint(CGPoint(x: origin.x, y: origin.y + delta), app: app, displayContext: nil)
+                let ux = CGVector(dx: (px.x - p0.x) / delta, dy: (px.y - p0.y) / delta)
+                let uy = CGVector(dx: (py.x - p0.x) / delta, dy: (py.y - p0.y) / delta)
+                let det = abs(ux.dx * uy.dy - ux.dy * uy.dx)
+                if det.isFinite && det >= 0.5 {
+                    convertPoint = { point in
+                        let rx = point.x - origin.x
+                        let ry = point.y - origin.y
+                        return CGPoint(
+                            x: p0.x + rx * ux.dx + ry * uy.dx,
+                            y: p0.y + rx * ux.dy + ry * uy.dy
+                        )
+                    }
+                } else {
+                    convertPoint = { point in
+                        let (screenPoint, _) = try touchPoint(point, app: app, displayContext: nil)
+                        return screenPoint
+                    }
+                }
+            }
+
+            var flatWaypoints: [XCTouchWaypoint] = []
+            flatWaypoints.reserveCapacity(paths.reduce(0) { $0 + $1.waypoints.count })
+            var lengths: [UInt] = []
+            lengths.reserveCapacity(paths.count)
+            var liftOffsets: [Double] = []
+            liftOffsets.reserveCapacity(paths.count)
+
+            for path in paths {
+                guard !path.waypoints.isEmpty else {
+                    throw DriverError.invalidArgs("multiTouch path cannot be empty")
+                }
+                lengths.append(UInt(path.waypoints.count))
+                liftOffsets.append(path.liftOffset)
+                for waypoint in path.waypoints {
+                    let screenPoint = try convertPoint(waypoint.point)
+                    flatWaypoints.append(XCTouchWaypoint(point: screenPoint, offset: waypoint.offset))
+                }
+            }
+
+            try CommandDeadline.check()
+            var error: NSError?
+            guard XCSynthesizeMultiTouchPaths(
+                flatWaypoints,
+                lengths,
+                liftOffsets,
+                UInt(paths.count),
+                name,
+                app,
+                displayID,
+                &error
+            ) else {
+                return error
             }
         }
         return nil

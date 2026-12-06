@@ -458,4 +458,58 @@ final class DriverClientTests: XCTestCase {
 
         XCTAssertEqual(attempts, 1)
     }
+
+    func testGestureClientDispatchTimeoutsAndUnknownCommandHint() throws {
+        XCTAssertEqual(IOSUseProtocol.gestureWatchdogTimeoutSeconds(duration: 0.4, startHold: 0, hold: 0.07), 10)
+        XCTAssertEqual(IOSUseProtocol.gestureSocketReadTimeoutSeconds(duration: 0.4, startHold: 0, hold: 0.07), 12)
+        XCTAssertEqual(IOSUseProtocol.gestureWatchdogTimeoutSeconds(duration: 5.0, startHold: 1.0, hold: 0.5), 15)
+        XCTAssertEqual(IOSUseProtocol.gestureSocketReadTimeoutSeconds(duration: 5.0, startHold: 1.0, hold: 0.5), 17)
+        XCTAssertEqual(
+            IOSUseProtocol.gestureWatchdogTimeoutSeconds(duration: .infinity, startHold: .infinity, hold: .infinity),
+            99
+        )
+
+        let fory = ForyRegistry.create()
+        let okPayload = try fory.serialize(ForyGesturePayload(
+            kind: "pinch",
+            fingerCount: 2,
+            center: ForyPoint(x: 200, y: 400),
+            scale: 2.0,
+            spread: 140,
+            endSpread: 280,
+            angle: 45,
+            duration: 0.4,
+            hold: 0.07,
+            steps: 25
+        ))
+        let unknownPayload = try fory.serialize(ForyErrorPayload(
+            category: IOSUseErrorCategory.protocolFailure,
+            code: IOSUseErrorCode.unknownCommand,
+            phase: IOSUseErrorPhase.validation,
+            retryable: false,
+            fatal: false
+        ))
+        let server = try FakeDriverServer(responses: [
+            ForyResponseFrame(ok: true, payload: okPayload),
+            ForyResponseFrame(ok: false, error: "unknown command: gesture", payload: unknownPayload),
+        ])
+        defer { server.stop() }
+        let client = DriverClient(port: UInt16(server.port))
+        defer { client.close() }
+
+        let args = ForyGestureArgs(kind: "pinch", scale: 2.0, duration: 0.4, hold: 0.07)
+        let response = try client.gesture(args: args)
+        XCTAssertEqual(response.kind, "pinch")
+        XCTAssertEqual(response.endSpread, 280)
+        XCTAssertEqual(server.requestCommands, ["gesture"])
+
+        XCTAssertThrowsError(try client.gesture(args: args)) { error in
+            guard case DriverClientError.driverError(let message, let payload) = error else {
+                return XCTFail("Expected DriverClientError.driverError, got \(error)")
+            }
+            XCTAssertEqual(payload.code, IOSUseErrorCode.unknownCommand)
+            XCTAssertFalse(payload.fatal)
+            XCTAssertTrue(message.contains("driver.ipa"))
+        }
+    }
 }
