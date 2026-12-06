@@ -1,3 +1,3 @@
 public extension IOSUseCLI {
-    static let version = "2.1.7"
+    static let version = "2.2.0"
 }
