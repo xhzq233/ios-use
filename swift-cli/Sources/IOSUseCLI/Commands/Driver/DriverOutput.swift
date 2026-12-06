@@ -164,6 +164,31 @@ public enum DriverOutput {
         return "\(elementTypeName(element.elemType))\(label) scrolls=\(payload.scrolls)\(direction)\n"
     }
 
+    public static func formatGesture(_ payload: ForyGesturePayload) -> String {
+        let durationMs = Int((payload.duration * IOSUseProtocol.millisecondsPerSecond).rounded())
+        let holdMs = Int((payload.hold * IOSUseProtocol.millisecondsPerSecond).rounded())
+        let startHoldMs = Int((payload.startHold * IOSUseProtocol.millisecondsPerSecond).rounded())
+        func fmt(_ value: Double, decimals: Int = 1) -> String {
+            String(format: "%.\(decimals)f", value)
+        }
+        func pt(_ point: ForyPoint?) -> String {
+            guard let point else { return "(0.0,0.0)" }
+            return "(\(fmt(point.x)),\(fmt(point.y)))"
+        }
+        switch payload.kind {
+        case IOSUseGestureKind.pinch.rawValue:
+            return "Gesture pinch center=\(pt(payload.center)) scale=\(fmt(payload.scale, decimals: 2)) spread=\(fmt(payload.spread))->\(fmt(payload.endSpread)) angle=\(fmt(payload.angle))deg duration=\(durationMs)ms hold=\(holdMs)ms steps=\(payload.steps)\n"
+        case IOSUseGestureKind.pan.rawValue:
+            return "Gesture pan from=\(pt(payload.fromPoint)) to=\(pt(payload.toPoint)) spread=\(fmt(payload.spread)) duration=\(durationMs)ms hold=\(holdMs)ms steps=\(payload.steps)\n"
+        case IOSUseGestureKind.rotate.rawValue:
+            return "Gesture rotate center=\(pt(payload.center)) angle=\(fmt(payload.angle))deg radius=\(fmt(payload.radius)) duration=\(durationMs)ms hold=\(holdMs)ms steps=\(payload.steps)\n"
+        case IOSUseGestureKind.drag.rawValue:
+            return "Gesture drag from=\(pt(payload.fromPoint)) to=\(pt(payload.toPoint)) startHold=\(startHoldMs)ms duration=\(durationMs)ms hold=\(holdMs)ms steps=\(payload.steps)\n"
+        default:
+            return "Gesture \(payload.kind) fingers=\(payload.fingerCount) duration=\(durationMs)ms hold=\(holdMs)ms steps=\(payload.steps)\n"
+        }
+    }
+
     public static func formatAlert(_ payload: ForyAlertPayload) -> String {
         if payload.dismissed {
             return "Button \"\(payload.button)\" dismissed alert (selection=\(payload.selectionStrategy), index=\(payload.selectedIndex))\n"

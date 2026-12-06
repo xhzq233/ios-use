@@ -59,6 +59,34 @@ id _Nullable XCMakeTouchEventRecord(CGPoint point, double holdDuration, NSString
                                     NSInteger interfaceOrientation, NSNumber * _Nullable displayID,
                                     NSError * _Nullable * _Nullable error);
 
+typedef struct {
+    CGPoint point;
+    double offset;
+} XCTouchWaypoint;
+
+/// Build a 1..N finger synthesized touch event record without dispatching it.
+/// `waypoints` concatenates all paths sequentially; `pathLengths[i]` is the
+/// waypoint count for finger `i` (>= 1), and `liftOffsets[i]` is its lift-up
+/// offset (>= the last waypoint offset of path `i`).
+id _Nullable XCMakeMultiTouchEventRecord(const XCTouchWaypoint * _Nonnull waypoints,
+                                         const NSUInteger * _Nonnull pathLengths,
+                                         const double * _Nonnull liftOffsets,
+                                         NSUInteger pathCount,
+                                         NSString * _Nonnull name,
+                                         NSInteger interfaceOrientation,
+                                         NSNumber * _Nullable displayID,
+                                         NSError * _Nullable * _Nullable error);
+
+/// Synthesize 1..N concurrent finger paths in XCTest screen coordinates.
+BOOL XCSynthesizeMultiTouchPaths(const XCTouchWaypoint * _Nonnull waypoints,
+                                 const NSUInteger * _Nonnull pathLengths,
+                                 const double * _Nonnull liftOffsets,
+                                 NSUInteger pathCount,
+                                 NSString * _Nonnull name,
+                                 XCUIApplication * _Nonnull app,
+                                 NSNumber * _Nullable displayID,
+                                 NSError * _Nullable * _Nullable error);
+
 /// Captures a screenshot through XCTest daemon `_XCT_requestScreenshot`
 /// using JPEG encoding with the provided compression quality.
 NSData * _Nullable XCRequestScreenshotJPEG(double compressionQuality, XCUIScreen * _Nonnull screen,

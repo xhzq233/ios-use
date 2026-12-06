@@ -146,4 +146,75 @@ final class ForyModelTests: XCTestCase {
         XCTAssertEqual(decodedError.alert?.buttons.first?.frame?.w, 80)
         XCTAssertEqual(decodedError.alert?.layoutDirectionSource, "runnerEffective")
     }
+
+    func testGestureModelsRoundTripWithoutBreakingLegacySwipe() throws {
+        let fory = ForyRegistry.create()
+        XCTAssertTrue(DriverCommand.gesture.metadata.mutatesUI)
+
+        let args = ForyGestureArgs(
+            kind: IOSUseGestureKind.rotate.rawValue,
+            center: ForyTarget(label: "Canvas", traits: "Image", cindex: 0),
+            fromTarget: ForyTarget(point: ForyPoint(x: 100, y: 200)),
+            toTarget: ForyTarget(point: ForyPoint(x: 240, y: 310)),
+            scale: 1.75,
+            spread: 140,
+            angle: -45,
+            hasAngle: true,
+            radius: 100,
+            duration: 0.45,
+            startHold: 0.5,
+            hold: 0.0,
+            steps: 28
+        )
+        let frame = ForyRequestFrame(
+            command: GestureCommand.command.rawValue,
+            payload: try fory.serialize(args)
+        )
+        let decodedFrame = try fory.deserialize(try fory.serialize(frame), as: ForyRequestFrame.self)
+        XCTAssertEqual(decodedFrame.command, "gesture")
+        let decodedArgs = try fory.deserialize(decodedFrame.payload, as: ForyGestureArgs.self)
+        XCTAssertEqual(decodedArgs.kind, "rotate")
+        XCTAssertEqual(decodedArgs.center.label, "Canvas")
+        XCTAssertEqual(decodedArgs.center.traits, "Image")
+        XCTAssertEqual(decodedArgs.center.cindex, 0)
+        XCTAssertEqual(decodedArgs.angle, -45)
+        XCTAssertTrue(decodedArgs.hasAngle)
+        XCTAssertEqual(decodedArgs.radius, 100)
+        XCTAssertEqual(decodedArgs.startHold, 0.5)
+        XCTAssertEqual(decodedArgs.hold, 0.0)
+        XCTAssertEqual(decodedArgs.steps, 28)
+
+        let payload = ForyGesturePayload(
+            kind: "pinch",
+            fingerCount: 2,
+            center: ForyPoint(x: 201, y: 437),
+            startPoints: [ForyPoint(x: 151.5, y: 387.5), ForyPoint(x: 250.5, y: 486.5)],
+            endPoints: [ForyPoint(x: 102, y: 338), ForyPoint(x: 300, y: 536)],
+            scale: 2.0,
+            spread: 140,
+            endSpread: 280,
+            angle: 45,
+            duration: 0.4,
+            startHold: 0,
+            hold: 0.07,
+            steps: 25
+        )
+        let decodedPayload = try fory.deserialize(try fory.serialize(payload), as: ForyGesturePayload.self)
+        XCTAssertEqual(decodedPayload.kind, "pinch")
+        XCTAssertEqual(decodedPayload.fingerCount, 2)
+        XCTAssertEqual(decodedPayload.startPoints.count, 2)
+        XCTAssertEqual(decodedPayload.endPoints.count, 2)
+        XCTAssertEqual(decodedPayload.endSpread, 280)
+
+        // Legacy ForySwipeArgs still round-trips untouched
+        let swipeArgs = ForySwipeArgs(
+            toTarget: ForyTarget(point: ForyPoint(x: 200, y: 300)),
+            fromTarget: ForyTarget(point: ForyPoint(x: 200, y: 600)),
+            distance: 300,
+            dir: IOSUseSwipeDirection.down.rawValue
+        )
+        let decodedSwipe = try fory.deserialize(try fory.serialize(swipeArgs), as: ForySwipeArgs.self)
+        XCTAssertEqual(decodedSwipe.distance, 300)
+        XCTAssertEqual(decodedSwipe.dir, IOSUseSwipeDirection.down.rawValue)
+    }
 }

@@ -535,6 +535,11 @@ final class PlayCoverDriverClient: DriverCommandClient {
             .lifecycleCommandUnsupported("home")
     }
 
+    func gesture(args: ForyGestureArgs) throws -> ForyGesturePayload {
+        throw PlayCoverDriverClientError
+            .capabilityUnavailable("gesture")
+    }
+
     func proxyCAPush(caBase64: String) throws -> ForyProxyPayload {
         throw PlayCoverDriverClientError
             .capabilityUnavailable("proxyCAPush")

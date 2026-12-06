@@ -111,6 +111,25 @@ final class ServerTests: XCTestCase {
         }
     }
 
+    func testGestureInvocationDecodesAndDerivesWatchdogTimeout() throws {
+        let shortArgs = ForyGestureArgs(kind: "pinch", scale: 2.0, duration: 0.4, hold: 0.07)
+        let shortPayload = try ForyRegistry.create().serialize(shortArgs)
+        let shortInvocation = try CommandInvocation(name: .gesture, payload: shortPayload, codec: Codec.Context())
+        XCTAssertEqual(shortInvocation.watchdogTimeoutSeconds, 10)
+        XCTAssertEqual(IOSUseProtocol.gestureSocketReadTimeoutSeconds(shortArgs), 12)
+
+        let longArgs = ForyGestureArgs(kind: "drag", duration: 6.0, startHold: 2.0, hold: 0.5)
+        let longPayload = try ForyRegistry.create().serialize(longArgs)
+        let longInvocation = try CommandInvocation(name: .gesture, payload: longPayload, codec: Codec.Context())
+        XCTAssertEqual(longInvocation.watchdogTimeoutSeconds, 17)
+        XCTAssertEqual(IOSUseProtocol.gestureSocketReadTimeoutSeconds(longArgs), 19)
+
+        let hugeArgs = ForyGestureArgs(kind: "pinch", scale: 2.0, duration: .infinity, hold: .infinity)
+        let hugePayload = try ForyRegistry.create().serialize(hugeArgs)
+        let hugeInvocation = try CommandInvocation(name: .gesture, payload: hugePayload, codec: Codec.Context())
+        XCTAssertEqual(hugeInvocation.watchdogTimeoutSeconds, 69)
+    }
+
     func testFindSwipeInvocationUsesLongCommandDeadline() throws {
         let args = ForySwipeArgs(
             fromTarget: ForyTarget(label: "Bluetooth"),

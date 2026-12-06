@@ -58,6 +58,8 @@ public enum CLIParser {
             parsed = .driver(try parseInput(&parser))
         case "swipe":
             parsed = .driver(try parseSwipe(&parser))
+        case "gesture":
+            parsed = .driver(try parseGesture(&parser))
         case "dom":
             parsed = .driver(try parseDom(&parser))
         case "ui-tree":
@@ -110,6 +112,7 @@ public enum CLIParser {
             "--flags", "--timeout", "--last", "--filter", "--interface",
             "--offset", "--offset-ratio", "--traits", "--cindex", "--duration", "--tap",
             "--label", "--content", "--delete", "--to", "--find", "--from", "--dir", "--distance",
+            "--center", "--scale", "--spread", "--angle", "--radius", "--start-hold", "--hold", "--steps",
             "--match", "--fps", "--index", "--process", "--pid", "--output", "--runtime",
             "--app", "--target", "--depth", "--device", "--connection", "--device-model", "--device-chrome", "--window-mode", "--volume", "--mute", "--bundle-id", "-d", "-i"
         ]
@@ -143,7 +146,8 @@ public enum CLIParser {
             "--filter", "--interface", "--offset", "--offset-ratio",
             "--traits", "--cindex", "--duration", "--tap", "--label",
             "--content", "--delete", "--to", "--find", "--from", "--dir",
-            "--distance", "--match", "--fps", "--index", "--process",
+            "--distance", "--center", "--scale", "--spread", "--angle", "--radius",
+            "--start-hold", "--hold", "--steps", "--match", "--fps", "--index", "--process",
             "--pid", "--output", "--runtime", "--app", "--target",
             "--depth", "--connection", "--device-model", "--device-chrome", "--window-mode", "--volume", "--mute", "--bundle-id", "-i",
         ]
@@ -745,6 +749,142 @@ public enum CLIParser {
             throw CLIParseError.invalidValue("--find cannot be combined with --distance")
         }
         return .swipe(to: to, from: from, find: find, dir: dir, distance: distance, traits: traits, cindex: cindex, postDom: try resolvedPostDom(postDom, noDiff: noDiff))
+    }
+
+    private static func parseGesture(_ parser: inout ArgumentParser) throws -> DriverAction {
+        let subcommand = try parser.requiredPositional("subcommand")
+        guard let kind = IOSUseGestureKind(rawValue: subcommand) else {
+            throw CLIParseError.unknownCommand("gesture \(subcommand)")
+        }
+        var center: String?
+        var from: String?
+        var to: String?
+        var scale: Double?
+        var spread: Double?
+        var angle: Double?
+        var radius: Double?
+        var duration: Double?
+        var startHold: Double?
+        var hold: Double?
+        var steps: Int32?
+        var traits: String?
+        var cindex: Int32?
+        var postDom: PostDomMode?
+        var noDiff = false
+
+        func parseBoundedPositiveDuration(_ raw: String, label: String) throws -> Double {
+            let seconds = try parsePositiveDurationSecondsStrict(raw, label: label)
+            guard seconds <= IOSUseProtocol.gestureMaximumDurationSeconds else {
+                throw CLIParseError.invalidValue(
+                    "\(label) must be at most \(Int(IOSUseProtocol.gestureMaximumDurationSeconds))s; use an explicit ms or s suffix"
+                )
+            }
+            return seconds
+        }
+
+        func parseBoundedNonNegativeDuration(_ raw: String, label: String) throws -> Double {
+            let seconds = try parseNonNegativeDurationSecondsStrict(raw, label: label)
+            guard seconds <= IOSUseProtocol.gestureMaximumDurationSeconds else {
+                throw CLIParseError.invalidValue(
+                    "\(label) must be at most \(Int(IOSUseProtocol.gestureMaximumDurationSeconds))s; use an explicit ms or s suffix"
+                )
+            }
+            return seconds
+        }
+
+        while let arg = parser.consume() {
+            switch arg {
+            case "--center":
+                guard kind == .pinch || kind == .rotate else {
+                    throw CLIParseError.unknownOption(arg)
+                }
+                center = try parser.value(for: arg)
+            case "--from":
+                guard kind == .pan || kind == .drag else {
+                    throw CLIParseError.unknownOption(arg)
+                }
+                from = try parser.value(for: arg)
+            case "--to":
+                guard kind == .pan || kind == .drag else {
+                    throw CLIParseError.unknownOption(arg)
+                }
+                to = try parser.value(for: arg)
+            case "--scale":
+                guard kind == .pinch else {
+                    throw CLIParseError.unknownOption(arg)
+                }
+                scale = try parsePositiveDoubleStrict(parser.valueAllowingLeadingDash(for: arg), label: arg)
+            case "--spread":
+                guard kind == .pinch || kind == .pan else {
+                    throw CLIParseError.unknownOption(arg)
+                }
+                spread = try parsePositiveDoubleStrict(parser.valueAllowingLeadingDash(for: arg), label: arg)
+            case "--angle":
+                guard kind == .pinch || kind == .rotate else {
+                    throw CLIParseError.unknownOption(arg)
+                }
+                angle = try parseDoubleStrict(parser.valueAllowingLeadingDash(for: arg), label: arg)
+            case "--radius":
+                guard kind == .rotate else {
+                    throw CLIParseError.unknownOption(arg)
+                }
+                radius = try parsePositiveDoubleStrict(parser.valueAllowingLeadingDash(for: arg), label: arg)
+            case "--duration":
+                duration = try parseBoundedPositiveDuration(parser.valueAllowingLeadingDash(for: arg), label: arg)
+            case "--start-hold":
+                guard kind == .drag else {
+                    throw CLIParseError.unknownOption(arg)
+                }
+                startHold = try parseBoundedNonNegativeDuration(parser.valueAllowingLeadingDash(for: arg), label: arg)
+            case "--hold":
+                hold = try parseBoundedNonNegativeDuration(parser.valueAllowingLeadingDash(for: arg), label: arg)
+            case "--steps":
+                let parsed = try parsePositiveIntStrict(parser.valueAllowingLeadingDash(for: arg), label: arg)
+                guard parsed <= Int(IOSUseProtocol.gestureMaximumSteps) else {
+                    throw CLIParseError.invalidValue("\(arg) must be at most \(IOSUseProtocol.gestureMaximumSteps)")
+                }
+                steps = Int32(parsed)
+            case "--traits":
+                guard kind == .pinch || kind == .rotate else {
+                    throw CLIParseError.unknownOption(arg)
+                }
+                traits = try parser.value(for: arg)
+            case "--cindex":
+                guard kind == .pinch || kind == .rotate else {
+                    throw CLIParseError.unknownOption(arg)
+                }
+                cindex = try parseInt32Strict(parser.valueAllowingLeadingDash(for: arg), label: arg)
+            case "--nodiff":
+                noDiff = true
+            case "--dom", "-D":
+                postDom = try parsePostDomMode(&parser, option: arg, existing: postDom)
+            default:
+                if arg.hasPrefix("-") {
+                    throw CLIParseError.unknownOption(arg)
+                }
+                throw CLIParseError.unexpectedArgument(arg)
+            }
+        }
+
+        let options = GestureOptions(
+            kind: kind,
+            center: center,
+            from: from,
+            to: to,
+            scale: scale,
+            spread: spread,
+            angle: angle,
+            radius: radius,
+            duration: duration,
+            startHold: startHold,
+            hold: hold,
+            steps: steps,
+            traits: traits,
+            cindex: cindex,
+            postDom: try resolvedPostDom(postDom, noDiff: noDiff)
+        )
+        _ = try DriverCommandExecutor.resolveGestureArgs(options)
+        return .gesture(options)
     }
 
     private static func parseDom(_ parser: inout ArgumentParser) throws -> DriverAction {

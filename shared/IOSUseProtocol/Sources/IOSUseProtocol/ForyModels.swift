@@ -885,6 +885,125 @@ public struct ForyMediaImportPayload {
     }
 }
 
+@ForyStruct
+public struct ForyGestureArgs {
+    /// "pinch", "pan", "rotate", or "drag".
+    public var kind: String = ""
+    /// Center target for pinch/rotate (point, label, or empty for appFrame center).
+    public var center: ForyTarget = ForyTarget()
+    /// Start target for pan/drag (point or label).
+    public var fromTarget: ForyTarget = ForyTarget()
+    /// End target for pan/drag (point or label).
+    public var toTarget: ForyTarget = ForyTarget()
+    /// Scale factor for pinch (> 0, != 1).
+    public var scale: Double = 0
+    /// Starting finger spacing in points for pinch/pan (<= 0 uses default).
+    public var spread: Double = 0
+    /// Angle in degrees: pinch axis angle or signed rotation angle for rotate.
+    public var angle: Double = 0
+    /// True when `angle` was explicitly supplied (distinguishes 0 deg from omitted pinch default).
+    public var hasAngle: Bool = false
+    /// Finger radius from center in points for rotate (<= 0 uses default).
+    public var radius: Double = 0
+    /// Movement duration in seconds (<= 0 uses default).
+    public var duration: Double = 0
+    /// Pre-move press-and-hold duration in seconds for drag (>= 0).
+    public var startHold: Double = 0
+    /// Pre-lift hold duration in seconds (>= 0; < 0 selects default hold).
+    public var hold: Double = -1
+    /// Step count (<= 0 computes default from duration / angle).
+    public var steps: Int32 = 0
+
+    public init(
+        kind: String = "",
+        center: ForyTarget = ForyTarget(),
+        fromTarget: ForyTarget = ForyTarget(),
+        toTarget: ForyTarget = ForyTarget(),
+        scale: Double = 0,
+        spread: Double = 0,
+        angle: Double = 0,
+        hasAngle: Bool = false,
+        radius: Double = 0,
+        duration: Double = 0,
+        startHold: Double = 0,
+        hold: Double = -1,
+        steps: Int32 = 0
+    ) {
+        self.kind = kind
+        self.center = center
+        self.fromTarget = fromTarget
+        self.toTarget = toTarget
+        self.scale = scale
+        self.spread = spread
+        self.angle = angle
+        self.hasAngle = hasAngle
+        self.radius = radius
+        self.duration = duration
+        self.startHold = startHold
+        self.hold = hold
+        self.steps = steps
+    }
+}
+
+@ForyStruct
+public struct ForyGesturePayload {
+    public var kind: String = ""
+    public var fingerCount: Int32 = 0
+    public var center: ForyPoint? = nil
+    public var fromPoint: ForyPoint? = nil
+    public var toPoint: ForyPoint? = nil
+    public var startPoints: [ForyPoint] = []
+    public var endPoints: [ForyPoint] = []
+    public var scale: Double = 0
+    public var spread: Double = 0
+    public var endSpread: Double = 0
+    public var angle: Double = 0
+    public var radius: Double = 0
+    public var duration: Double = 0
+    public var startHold: Double = 0
+    public var hold: Double = 0
+    public var steps: Int32 = 0
+    public var element: ForyElementSummary? = nil
+
+    public init(
+        kind: String = "",
+        fingerCount: Int32 = 0,
+        center: ForyPoint? = nil,
+        fromPoint: ForyPoint? = nil,
+        toPoint: ForyPoint? = nil,
+        startPoints: [ForyPoint] = [],
+        endPoints: [ForyPoint] = [],
+        scale: Double = 0,
+        spread: Double = 0,
+        endSpread: Double = 0,
+        angle: Double = 0,
+        radius: Double = 0,
+        duration: Double = 0,
+        startHold: Double = 0,
+        hold: Double = 0,
+        steps: Int32 = 0,
+        element: ForyElementSummary? = nil
+    ) {
+        self.kind = kind
+        self.fingerCount = fingerCount
+        self.center = center
+        self.fromPoint = fromPoint
+        self.toPoint = toPoint
+        self.startPoints = startPoints
+        self.endPoints = endPoints
+        self.scale = scale
+        self.spread = spread
+        self.endSpread = endSpread
+        self.angle = angle
+        self.radius = radius
+        self.duration = duration
+        self.startHold = startHold
+        self.hold = hold
+        self.steps = steps
+        self.element = element
+    }
+}
+
 public enum ForyRegistry {
     public static func create() -> Fory {
         let fory = Fory()
@@ -931,6 +1050,8 @@ public enum ForyRegistry {
         try! fory.register(ForyWaitAppForegroundPayload.self, name: "ForyWaitAppForegroundPayload")
         try! fory.register(ForyMediaImportArgs.self, name: "ForyMediaImportArgs")
         try! fory.register(ForyMediaImportPayload.self, name: "ForyMediaImportPayload")
+        try! fory.register(ForyGestureArgs.self, name: "ForyGestureArgs")
+        try! fory.register(ForyGesturePayload.self, name: "ForyGesturePayload")
         return fory
     }
 }

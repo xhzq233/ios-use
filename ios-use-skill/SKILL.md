@@ -33,6 +33,12 @@ ios-use waitFor "Loading" --match contains --gone --timeout 20s
   use `"Result"` or `"idle"`. Narrow repeated matches with `--traits`, or name
   a parent and use `--cindex` to select its child. To reach an offscreen item,
   use its label with a visible anchor in the same list.
+- Use `gesture pinch|pan|rotate|drag` for canvas multi-touch or precise timed drags
+  (e.g. `gesture pinch --scale 2.0`, `gesture pan --from x1,y1 --to x2,y2`,
+  `gesture rotate --angle 45`, `gesture drag --from x1,y1 --to x2,y2 --start-hold 500ms`).
+  Keep `ios-use rotate` for device orientation and `ios-use gesture rotate` for on-screen
+  two-finger rotation. On animated canvases (bounce-back, fit animations), wait 300–500ms
+  after a gesture before capturing a verification screenshot.
 - Use `swipe --from <label|x,y> --to <label|x,y>` for a direct drag between
   visible endpoints. Use `--find <label>` instead of `--to` to scroll until an
   item is visible in the anchor's list. Finding an item does not tap it.

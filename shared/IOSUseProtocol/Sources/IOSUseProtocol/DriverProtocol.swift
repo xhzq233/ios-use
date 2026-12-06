@@ -177,6 +177,130 @@ public enum IOSUseProtocol {
     /// Scale used to round geometry values before serialization.
     public static let sanitizedDecimalScale = 10.0
 
+    // MARK: Driver multitouch / gesture defaults
+
+    /// Minimum separation between two fingers in App logical points.
+    public static let gestureMinimumSeparationPoints = 20.0
+    /// Minimum inset from app frame edges for synthesized multi-finger coordinates.
+    public static let gestureEdgeInsetPoints = 16.0
+    /// Brief dwell after simultaneous touch-down so UIKit enters `.began` cleanly.
+    public static let gesturePreMoveDwellSeconds = touchPressDuration
+    /// Default pre-lift hold duration to zero residual velocity/inertia.
+    public static let gestureDefaultHoldSeconds = touchHoldDuration
+    /// Default pinch duration in seconds (400ms).
+    public static let gesturePinchDefaultDurationSeconds = 0.4
+    /// Default pinch axis angle in degrees.
+    public static let gesturePinchDefaultAngleDegrees = 45.0
+    /// Default starting finger spacing for zoom-in pinch (scale > 1).
+    public static let gesturePinchDefaultZoomInSpreadPoints = 140.0
+    /// Default starting finger spacing for zoom-out pinch (scale < 1).
+    public static let gesturePinchDefaultZoomOutSpreadPoints = 280.0
+    /// Default two-finger pan duration in seconds (350ms).
+    public static let gesturePanDefaultDurationSeconds = 0.35
+    /// Default two-finger pan spacing orthogonal to motion.
+    public static let gesturePanDefaultSpreadPoints = 100.0
+    /// Default two-finger rotate duration in seconds (400ms).
+    public static let gestureRotateDefaultDurationSeconds = 0.4
+    /// Default two-finger rotate radius from center.
+    public static let gestureRotateDefaultRadiusPoints = 100.0
+    /// Default single-finger drag duration in seconds (350ms).
+    public static let gestureDragDefaultDurationSeconds = 0.35
+    /// Default single-finger drag start hold duration in seconds.
+    public static let gestureDragDefaultStartHoldSeconds = 0.0
+    /// Minimum interpolated steps for gesture motion.
+    public static let gestureMinimumSteps: Int32 = 12
+    /// Maximum interpolated steps for gesture motion.
+    public static let gestureMaximumSteps: Int32 = 600
+    /// Target frame interval (~60Hz) for default step counts.
+    public static let gestureTargetStepIntervalSeconds = 0.016
+    /// Maximum degrees per step for circular rotation arc sampling.
+    public static let gestureRotateMaxDegreesPerStep = 6.0
+    /// Upper bound for individual gesture timing parameters (duration/startHold/hold).
+    public static let gestureMaximumDurationSeconds = 30.0
+    /// Driver watchdog headroom above gesture synthesis time.
+    public static let gestureWatchdogGraceSeconds = 8.0
+    /// Host socket read grace beyond driver gesture watchdog.
+    public static let gestureSocketGraceSeconds = 2.0
+
+    public static func defaultGestureDurationSeconds(for kind: IOSUseGestureKind) -> Double {
+        switch kind {
+        case .pinch: return gesturePinchDefaultDurationSeconds
+        case .pan: return gesturePanDefaultDurationSeconds
+        case .rotate: return gestureRotateDefaultDurationSeconds
+        case .drag: return gestureDragDefaultDurationSeconds
+        }
+    }
+
+    public static func defaultGestureSteps(
+        kind: IOSUseGestureKind,
+        durationSeconds: Double,
+        angleDegrees: Double = 0
+    ) -> Int32 {
+        let clampedDuration = durationSeconds.isFinite
+            ? min(max(0, durationSeconds), gestureMaximumDurationSeconds)
+            : defaultGestureDurationSeconds(for: kind)
+        let timeSteps = Int32((clampedDuration / gestureTargetStepIntervalSeconds).rounded())
+        var steps = max(gestureMinimumSteps, timeSteps)
+        if kind == .rotate && angleDegrees.isFinite {
+            let angleSteps = Int32(ceil(abs(angleDegrees) / gestureRotateMaxDegreesPerStep))
+            steps = max(steps, angleSteps)
+        }
+        return min(steps, gestureMaximumSteps)
+    }
+
+    public static func gestureWatchdogTimeoutSeconds(
+        duration: Double,
+        startHold: Double = 0,
+        hold: Double = gestureDefaultHoldSeconds
+    ) -> Double {
+        let resolvedDuration = duration.isFinite
+            ? (duration > 0 ? min(duration, gestureMaximumDurationSeconds) : gesturePinchDefaultDurationSeconds)
+            : gestureMaximumDurationSeconds
+        let resolvedStartHold = startHold.isFinite
+            ? min(max(0, startHold), gestureMaximumDurationSeconds)
+            : gestureMaximumDurationSeconds
+        let resolvedHold: Double
+        if !hold.isFinite {
+            resolvedHold = gestureMaximumDurationSeconds
+        } else if hold < 0 {
+            resolvedHold = gestureDefaultHoldSeconds
+        } else {
+            resolvedHold = min(hold, gestureMaximumDurationSeconds)
+        }
+        let total = gesturePreMoveDwellSeconds + resolvedStartHold + resolvedDuration + resolvedHold
+        return max(Double(commandTimeoutSeconds), ceil(total + gestureWatchdogGraceSeconds))
+    }
+
+    public static func gestureSocketReadTimeoutSeconds(
+        duration: Double,
+        startHold: Double = 0,
+        hold: Double = gestureDefaultHoldSeconds
+    ) -> Int {
+        Int(ceil(gestureWatchdogTimeoutSeconds(duration: duration, startHold: startHold, hold: hold) + gestureSocketGraceSeconds))
+    }
+
+    public static func gestureWatchdogTimeoutSeconds(_ args: ForyGestureArgs) -> Double {
+        let defaultDuration = IOSUseGestureKind(rawValue: args.kind)
+            .map(defaultGestureDurationSeconds(for:)) ?? gesturePinchDefaultDurationSeconds
+        let effectiveDuration = args.duration > 0 ? args.duration : defaultDuration
+        return gestureWatchdogTimeoutSeconds(
+            duration: effectiveDuration,
+            startHold: args.startHold,
+            hold: args.hold
+        )
+    }
+
+    public static func gestureSocketReadTimeoutSeconds(_ args: ForyGestureArgs) -> Int {
+        let defaultDuration = IOSUseGestureKind(rawValue: args.kind)
+            .map(defaultGestureDurationSeconds(for:)) ?? gesturePinchDefaultDurationSeconds
+        let effectiveDuration = args.duration > 0 ? args.duration : defaultDuration
+        return gestureSocketReadTimeoutSeconds(
+            duration: effectiveDuration,
+            startHold: args.startHold,
+            hold: args.hold
+        )
+    }
+
     public static func resolvedWaitForTimeoutSeconds(_ requested: Double) -> Double {
         requested > 0 ? requested : waitForDefaultTimeoutSeconds
     }
@@ -342,6 +466,13 @@ public enum IOSUseDeviceOrientation: String, CaseIterable, Sendable {
     case landscapeRight = "landscape-right"
 }
 
+public enum IOSUseGestureKind: String, CaseIterable, Sendable {
+    case pinch
+    case pan
+    case rotate
+    case drag
+}
+
 public enum IOSUseCandidateRejection {
     public static let snapshotInvisible = "snapshot_invisible"
     public static let ancestorInvisible = "ancestor_invisible"
@@ -365,6 +496,7 @@ public enum DriverCommand: String, CaseIterable, Sendable {
     case longPress
     case input
     case swipe
+    case gesture
     case waitFor
     case dismissAlert
     case dismissAlertByLabel
@@ -447,6 +579,12 @@ public enum SwipeCommand: DriverCommandBinding {
     public static let command = DriverCommand.swipe
 }
 
+public enum GestureCommand: DriverCommandBinding {
+    public typealias Args = ForyGestureArgs
+    public typealias Payload = ForyGesturePayload
+    public static let command = DriverCommand.gesture
+}
+
 public enum DismissAlertCommand: DriverCommandBinding {
     public typealias Args = ForyDismissAlertArgs
     public typealias Payload = ForyAlertPayload
@@ -502,6 +640,8 @@ public extension DriverCommand {
             DriverCommandMetadata(command: self, argsTypeName: String(describing: ForyInputArgs.self), payloadTypeName: nil, mutatesUI: true)
         case .swipe:
             DriverCommandMetadata(command: self, argsTypeName: String(describing: ForySwipeArgs.self), payloadTypeName: String(describing: ForySwipePayload.self), mutatesUI: true)
+        case .gesture:
+            DriverCommandMetadata(command: self, argsTypeName: String(describing: ForyGestureArgs.self), payloadTypeName: String(describing: ForyGesturePayload.self), mutatesUI: true)
         case .waitFor:
             DriverCommandMetadata(command: self, argsTypeName: String(describing: ForyWaitForArgs.self), payloadTypeName: String(describing: ForyWaitForPayload.self), mutatesUI: false)
         case .dismissAlert:

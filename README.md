@@ -381,7 +381,7 @@ Driver does not reuse a snapshot across commands. On XCTest targets,
 each DOM observation redetects the foreground App after an external App switch.
 
 DOM observations default to diff. Use `dom`, or append `--dom [duration]` / `-D [duration]` to a UI
-mutation (`tap`, `longpress`, `input`, `swipe`, `rotate`, `home`, `dismissAlert`,
+mutation (`tap`, `longpress`, `input`, `swipe`, `gesture`, `rotate`, `home`, `dismissAlert`,
 `open`, `activateApp`, `terminateApp`). For example:
 
 Normal DOM is an indented semantic tree: labels, roles, values, state, hints and
@@ -438,7 +438,7 @@ metadata. This experimental protocol requires the matching CLI and Driver/Runtim
 | `start`, `stop` | Start or release a Device Context |
 | `apps`, `install`, `activateApp`, `terminateApp`, `file` | Manage Apps and sandbox files |
 | `dom`, `waitFor` | Observe and query UI state |
-| `tap`, `longpress`, `swipe`, `input`, `rotate` | Interact with the UI |
+| `tap`, `longpress`, `swipe`, `gesture`, `input`, `rotate` | Interact with the UI |
 | `screenshot`, `capture`, `media import` | Capture or import media |
 | `oslog`, `proxy` | Capture logs and network traffic |
 | `open` | Open a URL or custom scheme |

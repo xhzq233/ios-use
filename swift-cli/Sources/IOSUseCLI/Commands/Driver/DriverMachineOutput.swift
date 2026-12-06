@@ -60,6 +60,8 @@ extension DriverCommandResult {
                 "scrolls": .integer(Int(swipe.scrolls)),
                 "direction": .string(swipe.scrollDirection),
             ])
+        case (.gesture, .gesture(let gesture)):
+            return machineGesture(gesture)
         case (.activateApp(let bundleId), _):
             return .object(["bundleId": .string(bundleId), "activated": .boolean(true)])
         case (.terminateApp(let bundleId), _):
@@ -77,6 +79,28 @@ extension DriverCommandResult {
             return .object([:])
         }
     }
+}
+
+private func machineGesture(_ gesture: ForyGesturePayload) -> MachineValue {
+    .object([
+        "kind": .string(gesture.kind),
+        "fingerCount": .integer(Int(gesture.fingerCount)),
+        "center": gesture.center.map(machinePoint) ?? .null,
+        "from": gesture.fromPoint.map(machinePoint) ?? .null,
+        "to": gesture.toPoint.map(machinePoint) ?? .null,
+        "startPoints": .array(gesture.startPoints.map(machinePoint)),
+        "endPoints": .array(gesture.endPoints.map(machinePoint)),
+        "scale": .double(gesture.scale),
+        "spread": .double(gesture.spread),
+        "endSpread": .double(gesture.endSpread),
+        "angle": .double(gesture.angle),
+        "radius": .double(gesture.radius),
+        "duration": .double(gesture.duration),
+        "startHold": .double(gesture.startHold),
+        "hold": .double(gesture.hold),
+        "steps": .integer(Int(gesture.steps)),
+        "element": gesture.element.map(machineElement) ?? .null,
+    ])
 }
 
 func machineAlert(_ alert: ForyAlertPayload) -> MachineValue {

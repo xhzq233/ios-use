@@ -355,11 +355,64 @@ public enum PostDomMode: Equatable, Sendable {
     }
 }
 
+public struct GestureOptions: Equatable, Sendable {
+    public var kind: IOSUseGestureKind
+    public var center: String?
+    public var from: String?
+    public var to: String?
+    public var scale: Double?
+    public var spread: Double?
+    public var angle: Double?
+    public var radius: Double?
+    public var duration: Double?
+    public var startHold: Double?
+    public var hold: Double?
+    public var steps: Int32?
+    public var traits: String?
+    public var cindex: Int32?
+    public var postDom: PostDomMode?
+
+    public init(
+        kind: IOSUseGestureKind,
+        center: String? = nil,
+        from: String? = nil,
+        to: String? = nil,
+        scale: Double? = nil,
+        spread: Double? = nil,
+        angle: Double? = nil,
+        radius: Double? = nil,
+        duration: Double? = nil,
+        startHold: Double? = nil,
+        hold: Double? = nil,
+        steps: Int32? = nil,
+        traits: String? = nil,
+        cindex: Int32? = nil,
+        postDom: PostDomMode? = nil
+    ) {
+        self.kind = kind
+        self.center = center
+        self.from = from
+        self.to = to
+        self.scale = scale
+        self.spread = spread
+        self.angle = angle
+        self.radius = radius
+        self.duration = duration
+        self.startHold = startHold
+        self.hold = hold
+        self.steps = steps
+        self.traits = traits
+        self.cindex = cindex
+        self.postDom = postDom
+    }
+}
+
 public enum DriverAction: Equatable, Sendable {
     case tap(target: String, offset: String?, offsetRatio: String?, traits: String?, cindex: Int32?, postDom: PostDomMode?)
     case longPress(target: String, duration: Int?, traits: String?, cindex: Int32?, postDom: PostDomMode?)
     case input(tap: String?, content: String, delete: Int, enter: Bool, traits: String?, cindex: Int32?, postDom: PostDomMode?, replace: Bool = false)
     case swipe(to: String?, from: String?, find: String? = nil, dir: String?, distance: Double?, traits: String?, cindex: Int32?, postDom: PostDomMode?)
+    case gesture(GestureOptions)
     case dom(raw: Bool, waitQuiescence: Bool, diff: Bool = false)
     case screenshot(name: String?, ocr: Bool)
     case waitFor(label: String, timeout: Double?, traits: String?, cindex: Int32?, gone: Bool, matchMode: IOSUseWaitForMatchMode)
@@ -375,6 +428,7 @@ public enum DriverAction: Equatable, Sendable {
         case .tap(_, _, _, _, _, let mode), .longPress(_, _, _, _, let mode),
              .input(_, _, _, _, _, _, let mode, _), .swipe(_, _, _, _, _, _, _, let mode),
              .rotate(_, let mode), .home(let mode): return mode != nil
+        case .gesture(let options): return options.postDom != nil
         case .dismissAlert(let options): return options.postDom != nil
         default: return false
         }
@@ -386,6 +440,7 @@ public enum DriverAction: Equatable, Sendable {
         case .longPress: return "longpress"
         case .input: return "input"
         case .swipe: return "swipe"
+        case .gesture(let options): return "gesture \(options.kind.rawValue)"
         case .dom: return "dom"
         case .screenshot: return "screenshot"
         case .waitFor: return "waitFor"

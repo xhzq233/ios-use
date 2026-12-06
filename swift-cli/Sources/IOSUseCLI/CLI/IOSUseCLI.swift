@@ -1140,6 +1140,13 @@ public struct IOSUseCLI: Sendable {
                         .lifecycleCommandUnsupported("home"),
                     json: json
                 )
+            case .gesture:
+                return commandFailure(
+                    command: action.name,
+                    error: PlayCoverDriverClientError
+                        .capabilityUnavailable("gesture"),
+                    json: json
+                )
             }
         default:
             return commandFailure(
